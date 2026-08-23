@@ -167,6 +167,12 @@ class Weaken:
             interval = self._aux(c.left, trace_idx + i)
             if interval is not None:
                 intervals.append(interval)
+        else:
+            # The obligation held throughout the covering interval, so the
+            # vacuous first disjunct of release satisfies the formula whatever
+            # interval sits at the hole. The unmodified original is therefore
+            # a valid weakening, and the strongest one available.
+            return self.original_interval
         if not intervals:
             return None
         return min(intervals, key=self._interval_abs_diff)

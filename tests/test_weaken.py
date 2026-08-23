@@ -362,6 +362,61 @@ class TestWeakenContext(unittest.TestCase):
         assert result is not None
         self.assertTupleEqual(result, (0, 2))
 
+    def test_weakening_rf_left_vacuous_no_candidates(self) -> None:
+        """The obligation holds over the whole covering interval and every
+        recursive call fails. The vacuous first disjunct of release still
+        satisfies the formula, so the original interval is returned."""
+        formula = parser.parse_mtl("F[0,1] b R c")
+        context, subformula = ctx.split_formula(formula, [0])
+        trace = marking.Trace(
+            [
+                {"b": False, "c": True},
+                {"b": False, "c": True},
+                {"b": False, "c": True},
+            ],
+            0,
+        )
+        result = weaken.Weaken(context, subformula, trace).weaken()
+        assert result is not None
+        self.assertTupleEqual(result, (0, 1))
+
+    def test_weakening_rf_left_vacuous_beats_candidates(self) -> None:
+        """The obligation holds over the whole covering interval while the
+        recursive calls also succeed. The original interval is strongest, so
+        it must be preferred over the strictly weaker candidates."""
+        formula = parser.parse_mtl("F[0,0] b R[1,2] c")
+        context, subformula = ctx.split_formula(formula, [0])
+        trace = marking.Trace(
+            [
+                {"b": False, "c": True},
+                {"b": False, "c": True},
+                {"b": False, "c": True},
+                {"b": True, "c": True},
+            ],
+            3,
+        )
+        result = weaken.Weaken(context, subformula, trace).weaken()
+        assert result is not None
+        # The candidates from the recursive calls are (0, 2) and (0, 1).
+        self.assertTupleEqual(result, (0, 0))
+
+    def test_weakening_rf_left_break_still_none(self) -> None:
+        """When the obligation fails part-way through the covering interval
+        the vacuous disjunct does not apply, so an empty candidate list still
+        means no weakening exists."""
+        formula = parser.parse_mtl("F[0,1] b R c")
+        context, subformula = ctx.split_formula(formula, [0])
+        trace = marking.Trace(
+            [
+                {"b": False, "c": True},
+                {"b": False, "c": False},
+                {"b": False, "c": False},
+            ],
+            0,
+        )
+        result = weaken.Weaken(context, subformula, trace).weaken()
+        self.assertIsNone(result)
+
 
 class TestWeakenDirect(unittest.TestCase):
 
