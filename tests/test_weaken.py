@@ -417,6 +417,27 @@ class TestWeakenContext(unittest.TestCase):
         result = weaken.Weaken(context, subformula, trace).weaken()
         self.assertIsNone(result)
 
+    def test_weakening_rf_right_offset_interval(self) -> None:
+        """The releaser must be tested at `trace_idx + i`, not offset again by
+        the left bound of the release interval."""
+        formula = parser.parse_mtl("p R[1,3] F[0,1] q")
+        context, subformula = ctx.split_formula(formula, [1])
+        trace = marking.Trace(
+            [
+                {"p": False, "q": False},
+                {"p": True, "q": True},
+                {"p": False, "q": False},
+                {"p": False, "q": False},
+                {"p": False, "q": True},
+            ],
+            4,
+        )
+        result = weaken.Weaken(context, subformula, trace).weaken()
+        assert result is not None
+        # `p` releases at index 1, so the scan stops there. Adding the left
+        # bound twice would read `p` at index 2, run on, and return (0, 2).
+        self.assertTupleEqual(result, (0, 1))
+
 
 class TestWeakenDirect(unittest.TestCase):
 

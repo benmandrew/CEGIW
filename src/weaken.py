@@ -191,7 +191,7 @@ class Weaken:
             if interval is None:
                 return None
             intervals.append(interval)
-            if self.markings.get(c.left, trace_idx + i + a):
+            if self.markings.get(c.left, trace_idx + i):
                 break
         assert intervals
         return max(intervals, key=self._interval_abs_diff)
