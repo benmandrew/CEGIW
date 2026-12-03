@@ -1,7 +1,7 @@
 -r requirements.txt
 
 alabaster==1.0.0
-astroid==3.3.10
+astroid==4.0.4
 babel==2.18.0
 bandit==1.8.6
 beautifulsoup4==4.14.3
@@ -36,7 +36,7 @@ pbr==6.1.1
 pillow==13.0.0
 platformdirs==4.3.8
 Pygments==2.20.0
-pylint==3.3.7
+pylint==4.0.9
 pyparsing==3.2.3
 python-dateutil==2.9.0.post0
 pytokens==0.4.1
