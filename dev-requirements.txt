@@ -1,7 +1,7 @@
 -r requirements.txt
 
 alabaster==1.0.0
-astroid==3.3.10
+astroid==4.0.4
 babel==2.18.0
 bandit==1.8.6
 beautifulsoup4==4.14.3
