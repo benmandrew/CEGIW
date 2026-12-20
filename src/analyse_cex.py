@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import typing
 from enum import Enum
@@ -68,6 +69,11 @@ class WeakeningType(Enum):
     CONTRACTION = "contraction"
 
 
+def _upper_bound(interval: mtl.Interval) -> float:
+    """Return the upper bound, with infinity for an unbounded interval."""
+    return math.inf if interval[1] is None else interval[1]
+
+
 class AnalyseCex:
     """Counterexample-driven interval weakening analysis helper."""
 
@@ -120,15 +126,9 @@ class AnalyseCex:
         """Select the weakest interval from candidate weakenings."""
         weakening_type = self.get_weakening_type()
         if weakening_type == WeakeningType.EXTENSION:
-            return max(
-                intervals,
-                key=lambda interval: interval[1] or float("-inf"),
-            )
+            return max(intervals, key=_upper_bound)
         if weakening_type == WeakeningType.CONTRACTION:
-            return min(
-                intervals,
-                key=lambda interval: interval[1] or float("inf"),
-            )
+            return min(intervals, key=_upper_bound)
         msg = f"Unknown weakening type: {weakening_type}"
         raise TypeError(msg)
 
