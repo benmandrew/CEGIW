@@ -343,8 +343,11 @@ def _partial_nnf_ctx_neg(c: Ctx) -> tuple[Ctx, bool]:
         right, polarity = _partial_nnf_ctx_neg(c.right)
         return UntilRight(mtl.Not(c.left), right, c.interval), polarity
     if isinstance(c, Next):
+        # Negating `X` gives weak next, which also holds at the last state of a
+        # finite trace. `!X true` holds there and nowhere else.
         operand, polarity = _partial_nnf_ctx_neg(c.operand)
-        return Next(operand), polarity
+        at_end = mtl.Not(mtl.Next(mtl.TrueBool()))
+        return OrLeft(Next(operand), at_end), polarity
     if isinstance(c, Eventually):
         operand, polarity = _partial_nnf_ctx_neg(c.operand)
         return Always(operand, c.interval), polarity

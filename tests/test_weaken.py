@@ -517,28 +517,37 @@ class TestWeakenFuzzed(unittest.TestCase):
         self._check("F[0,0] p & (q R r)", [0], trace, (0, 1))
 
     def test_interval_past_the_end_of_a_finite_trace(self) -> None:
-        """Every formula is true there, so the original interval stands."""
+        """No state is left to read, so `G` and `R` hold, and `F` and `U`
+        cannot."""
         trace = _lasso(". . .", None)
-        for outer in (
-            "G[5,6] (F[0,1] p)",
-            "F[5,6] (F[0,1] p)",
-            "(F[0,1] p) U[5,6] q",
-            "(F[0,1] p) R[5,6] q",
-            "q R[5,6] (F[0,1] p)",
-        ):
-            with self.subTest(outer):
-                hole = [1] if outer.startswith("q") else [0]
-                self._check(outer, hole, trace, (0, 1))
+        self._check("G[5,6] (F[0,1] p)", [0], trace, (0, 1))
+        self._check("(F[0,1] p) R[5,6] q", [0], trace, (0, 1))
+        self._check("q R[5,6] (F[0,1] p)", [1], trace, (0, 1))
+        self._check("G[5,7] p", [], trace, (5, 7))
+        self._check("F[5,6] (F[0,1] p)", [0], trace, None)
+        self._check("(F[0,1] p) U[5,6] q", [0], trace, None)
+        self._check("F[5,7] p", [], trace, None)
 
-    def test_direct_interval_past_the_end_of_a_finite_trace(self) -> None:
-        trace = _lasso(". . .", None)
-        self._check("F[5,7] p", [], trace, (5, 7))
-        self._check("X (X (X (G[0,1] p)))", [0, 0, 0], trace, (0, 1))
+    def test_next_at_the_end_of_a_finite_trace(self) -> None:
+        self._check("X (G[0,1] p)", [0], _lasso("p", None), None)
+        self._check("X (G[0,1] p)", [0], _lasso(". p", None), (0, 1))
 
-    def test_finite_trace_is_still_weakened_before_its_end(self) -> None:
-        """`p` holds at the second state and every state past the last."""
+    def test_negated_next_at_the_end_of_a_finite_trace(self) -> None:
+        """`!X` holds at the last state, where `X !` does not."""
+        context, subformula = ctx.split_formula(
+            parser.parse_mtl("!(X (F[0,1] p))"),
+            [0, 0],
+        )
+        assert isinstance(subformula, mtl.Eventually)
+        context, subformula = ctx.partial_nnf(context, subformula)
+        trace = _lasso("p", None)
+        result = weaken.Weaken(context, subformula, trace).weaken()
+        self.assertEqual(result, (0, 1))
+
+    def test_finite_trace_is_weakened_up_to_its_end(self) -> None:
         self._check("F[0,0] p", [], _lasso(". p .", None), (0, 1))
-        self._check("F[0,0] p", [], _lasso(". .", None), (0, 2))
+        self._check("F[0,0] p", [], _lasso(". .", None), None)
+        self._check("G[0,5] p", [], _lasso("p p", None), (0, 5))
         self._check("G[0,2] p", [], _lasso("p . p", None), (0, 0))
 
     def test_unbounded_until_wraps_round_the_loop(self) -> None:
@@ -586,8 +595,7 @@ class TestWeakenFinite(unittest.TestCase):
             None,
         )
         result = weaken.Weaken(context, subformula, trace).weaken()
-        assert result is not None
-        self.assertTupleEqual(result, (0, 3))
+        self.assertIsNone(result)
 
     def test_weaken_gf(self) -> None:
         formula = parser.parse_mtl("G F[0,2] a")
@@ -622,8 +630,7 @@ class TestWeakenFinite(unittest.TestCase):
             None,
         )
         result = weaken.Weaken(context, subformula, trace).weaken()
-        assert result is not None
-        self.assertTupleEqual(result, (0, 5))
+        self.assertIsNone(result)
 
     def test_weaken_r(self) -> None:
         formula = parser.parse_mtl("a R[0,2] b")

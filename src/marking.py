@@ -1,4 +1,10 @@
-"""Trace state marking and boolean formula evaluation."""
+"""Trace state marking and boolean formula evaluation.
+
+A lasso stands for an infinite word. A trace without a loop is a complete
+finite word, read with the semantics of LTL over finite traces (LTLf): `X`,
+`F`, and `U` need a witness inside the trace, and `G` and `R` ask nothing of
+positions past its end.
+"""
 
 from __future__ import annotations
 
@@ -6,32 +12,18 @@ import typing
 
 from src.logic import mtl as m
 
-
-class UniversalState:
-    """A state in which all formulae are true."""
-
-    def __getitem__(self, _key: str) -> bool:
-        """Return True for any proposition lookup."""
-        return True
-
-
-State = dict[str, bool | int | str] | UniversalState
+State = dict[str, bool | int | str]
 
 
 class VarMarkings:
-    """
-    A list of boolean markings for a formula over a trace.
-    Indexes beyond the length of the trace return True.
-    """
+    """A list of boolean markings for a formula over a trace."""
 
     def __init__(self, bs: list[bool | int]) -> None:
         """Create a marking wrapper over precomputed proposition values."""
         self.bs = bs
 
     def __getitem__(self, i: int) -> bool | int:
-        """Return the marking at index i, defaulting to True out of range."""
-        if i >= len(self.bs):
-            return True
+        """Return the marking at index i."""
         return self.bs[i]
 
     def __len__(self) -> int:
@@ -110,15 +102,15 @@ class Trace:
             return j + self.loop_start
         return i
 
-    def right_idx(self, a: int) -> int:
-        """Get the last position worth reading for an interval that starts at a.
+    def right_idx(self, a: int, trace_idx: int) -> int:
+        """Get the last offset worth reading for an interval that starts at a.
 
-        A finite trace needs one position past its end, since every later one
-        is the same universal state. An interval that starts past the end needs
-        only its first position.
+        Offsets count from position trace_idx. On a finite trace the result is
+        the offset of the last state, which is below a if the interval starts
+        past the end.
         """
         if self.loop_start is None:
-            return max(a, len(self.trace))
+            return len(self.trace) - 1 - trace_idx
         if a < self.loop_start:
             return len(self.trace) - 1
         suf_len = len(self.trace) - self.loop_start
@@ -130,8 +122,6 @@ class Trace:
 
     def __getitem__(self, i: int) -> State:
         """Return state i using lasso semantics when applicable."""
-        if self.loop_start is None and i >= len(self.trace):
-            return UniversalState()
         return self.trace[self.idx(i)]
 
     def __iter__(self) -> typing.Iterator[dict[str, bool | int | str]]:
@@ -177,20 +167,19 @@ class Marking:
         self,
         i: int,
         interval: m.Interval,
-        finite_end: int,
     ) -> range:
         """Positions to read for an operator at position i.
 
         An unbounded interval on a lasso takes one full pass from its lower
-        bound, which reaches every state that can follow. On a finite trace it
-        stops at finite_end.
+        bound, which reaches every state that can follow. On a finite trace
+        every interval stops at the last state.
         """
         start = i + interval[0]
-        if interval[1] is not None:
-            return range(start, i + interval[1] + 1)
+        trace_len = len(self.trace)
+        end = start + trace_len if interval[1] is None else i + interval[1] + 1
         if self.trace.loop_start is None:
-            return range(start, finite_end)
-        return range(start, start + len(self.trace))
+            end = min(end, trace_len)
+        return range(start, end)
 
     def _get_eventually(
         self,
@@ -202,8 +191,7 @@ class Marking:
         bs: list[bool | int] = [False] * len(vs)
         for i in range(len(vs)):
             bs[i] = any(
-                vs[self.trace.idx(j)]
-                for j in self._window(i, interval, i + len(vs))
+                vs[self.trace.idx(j)] for j in self._window(i, interval)
             )
         return VarMarkings(bs)
 
@@ -213,8 +201,7 @@ class Marking:
         bs: list[bool | int] = [False] * len(vs)
         for i in range(len(vs)):
             bs[i] = all(
-                vs[self.trace.idx(j)]
-                for j in self._window(i, interval, i + len(vs))
+                vs[self.trace.idx(j)] for j in self._window(i, interval)
             )
         return VarMarkings(bs)
 
@@ -229,7 +216,7 @@ class Marking:
         lefts = self[left]
         bs: list[bool | int] = [False] * len(rights)
         for i in range(len(rights)):
-            for j in self._window(i, interval, len(rights)):
+            for j in self._window(i, interval):
                 k = self.trace.idx(j)
                 if rights[k]:
                     bs[i] = True
@@ -249,7 +236,7 @@ class Marking:
         lefts = self[left]
         bs: list[bool | int] = [False] * len(rights)
         for i in range(len(rights)):
-            for j in self._window(i, interval, len(rights)):
+            for j in self._window(i, interval):
                 k = self.trace.idx(j)
                 if not rights[k]:
                     break
@@ -262,11 +249,14 @@ class Marking:
         return VarMarkings(bs)
 
     def _get_next(self, operand: m.Mtl) -> VarMarkings:
-        """Shift operand markings forward by one logical step."""
-        operands = self[operand]
-        return VarMarkings(
-            [operands[self.trace.idx(i + 1)] for i in range(len(operands))],
-        )
+        """Shift operand markings forward by one logical step.
+
+        The last state of a finite trace has no next state.
+        """
+        bs = list(self[operand])
+        loop_start = self.trace.loop_start
+        last = False if loop_start is None else bs[loop_start]
+        return VarMarkings([*bs[1:], last])
 
     def __getitem__(self, f: m.Mtl) -> VarMarkings:
         """Return cached or computed markings for formula f."""

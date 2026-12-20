@@ -73,6 +73,8 @@ $ python3 -m src.analyse_cex --mtl 'G(a -> F[0,2](b))' --de-bruijn 0,1 -- trace.
 [0,5]
 ```
 
+A trace with a loop is read as an infinite word. A trace without one is read as a complete finite word, with the semantics of [LTL over finite traces (LTLf)](https://www.ijcai.org/Proceedings/13/Papers/126.pdf): `X`, `F`, and `U` need a witness inside the trace, and `G` and `R` ask nothing of positions past its end.
+
 ### `mtl2ltlspec.py`
 
 Convert an MTL formula to LTL, and print it in the correct format for the given model checker.

@@ -468,7 +468,9 @@ class TestPartialNNFCtxNegRightVariants(unittest.TestCase):
     def test_not_next(self) -> None:
         c = ctx.Not(ctx.Next(ctx.Hole()))
         result, polarity = ctx.partial_nnf_ctx(c)
-        self.assertEqual(result, ctx.Next(ctx.Hole()))
+        # Weak next: the negation also holds at the end of a finite trace.
+        at_end = mtl.Not(mtl.Next(mtl.TrueBool()))
+        self.assertEqual(result, ctx.OrLeft(ctx.Next(ctx.Hole()), at_end))
         self.assertFalse(polarity)
 
     def test_not_eventually_becomes_always(self) -> None:
