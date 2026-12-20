@@ -280,6 +280,10 @@ class Weaken:
 
     def _aux(self, c: ctx.Ctx, trace_idx: int) -> mtl.Interval | None:
         """Recursively weakens subformulas"""
+        if self.trace.loop_start is None and trace_idx >= self.trace_len:
+            # Every formula is true past the end of a finite trace, so any
+            # interval will do, and the original is the closest to itself.
+            return self.original_interval
         if isinstance(c, ctx.Hole):
             return self._weaken_direct(trace_idx)
         if isinstance(c, ctx.AndLeft):

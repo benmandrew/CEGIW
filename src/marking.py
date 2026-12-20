@@ -111,9 +111,14 @@ class Trace:
         return i
 
     def right_idx(self, a: int) -> int:
-        """Get the index of the right side of the trace."""
+        """Get the last position worth reading for an interval that starts at a.
+
+        A finite trace needs one position past its end, since every later one
+        is the same universal state. An interval that starts past the end needs
+        only its first position.
+        """
         if self.loop_start is None:
-            return len(self.trace)
+            return max(a, len(self.trace))
         if a < self.loop_start:
             return len(self.trace) - 1
         suf_len = len(self.trace) - self.loop_start

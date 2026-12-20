@@ -483,8 +483,9 @@ class TestWeakenDirect(unittest.TestCase):
         self.assertEqual(result, (0, 2))
 
 
-def _lasso(states: str, loop: int) -> marking.Trace:
-    """A trace from one word per state, naming the propositions that hold."""
+def _lasso(states: str, loop: int | None) -> marking.Trace:
+    """A trace from one word per state, naming the propositions that hold.
+    Without a loop, the trace is finite."""
     return marking.Trace(
         [{v: v in state for v in "pqr"} for state in states.split()],
         loop,
@@ -514,6 +515,31 @@ class TestWeakenFuzzed(unittest.TestCase):
         trace = _lasso("r pr", 1)
         self._check("F[0,0] p & (q R[0,1] r)", [0], trace, (0, 1))
         self._check("F[0,0] p & (q R r)", [0], trace, (0, 1))
+
+    def test_interval_past_the_end_of_a_finite_trace(self) -> None:
+        """Every formula is true there, so the original interval stands."""
+        trace = _lasso(". . .", None)
+        for outer in (
+            "G[5,6] (F[0,1] p)",
+            "F[5,6] (F[0,1] p)",
+            "(F[0,1] p) U[5,6] q",
+            "(F[0,1] p) R[5,6] q",
+            "q R[5,6] (F[0,1] p)",
+        ):
+            with self.subTest(outer):
+                hole = [1] if outer.startswith("q") else [0]
+                self._check(outer, hole, trace, (0, 1))
+
+    def test_direct_interval_past_the_end_of_a_finite_trace(self) -> None:
+        trace = _lasso(". . .", None)
+        self._check("F[5,7] p", [], trace, (5, 7))
+        self._check("X (X (X (G[0,1] p)))", [0, 0, 0], trace, (0, 1))
+
+    def test_finite_trace_is_still_weakened_before_its_end(self) -> None:
+        """`p` holds at the second state and every state past the last."""
+        self._check("F[0,0] p", [], _lasso(". p .", None), (0, 1))
+        self._check("F[0,0] p", [], _lasso(". .", None), (0, 2))
+        self._check("G[0,2] p", [], _lasso("p . p", None), (0, 0))
 
     def test_unbounded_until_wraps_round_the_loop(self) -> None:
         trace = _lasso("r pq", 0)
