@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import cast
+import math
 
 from src import marking
 from src.logic import ctx, mtl
@@ -47,20 +47,22 @@ class Weaken:
     def _interval_abs_diff(
         self,
         interval: mtl.Interval,
-    ) -> int:
+    ) -> float:
         """Get the absolute difference between `interval`
         and the original interval of the subformula.
 
         This gives us an ordering with which to choose candidate intervals.
+        Every finite bound is infinitely far from an unbounded original, so
+        there the larger bound counts as the closer one, and no bound at all
+        as the closest.
         """
-        if self.original_interval[1] is None and interval[1] is None:
-            right = 0
-        elif self.original_interval[1] is None:
-            right = -cast("int", interval[1])
+        right: float
+        if self.original_interval[1] is None:
+            right = -math.inf if interval[1] is None else -interval[1]
+        elif interval[1] is None:
+            right = math.inf
         else:
-            right = abs(
-                cast("int", interval[1]) - self.original_interval[1],
-            )
+            right = abs(interval[1] - self.original_interval[1])
         return abs(interval[0] - self.original_interval[0]) + right
 
     def _aux_and(
@@ -288,6 +290,8 @@ class Weaken:
             return self._aux_or(c.left, c.right, trace_idx)
         if isinstance(c, ctx.OrRight):
             return self._aux_or(c.right, c.left, trace_idx)
+        if isinstance(c, ctx.Next):
+            return self._aux(c.operand, trace_idx + 1)
         if isinstance(c, ctx.Eventually):
             return self._aux_eventually(c, trace_idx)
         if isinstance(c, ctx.Always):

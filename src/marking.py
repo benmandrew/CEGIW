@@ -168,6 +168,25 @@ class Marking:
             ],
         )
 
+    def _window(
+        self,
+        i: int,
+        interval: m.Interval,
+        finite_end: int,
+    ) -> range:
+        """Positions to read for an operator at position i.
+
+        An unbounded interval on a lasso takes one full pass from its lower
+        bound, which reaches every state that can follow. On a finite trace it
+        stops at finite_end.
+        """
+        start = i + interval[0]
+        if interval[1] is not None:
+            return range(start, i + interval[1] + 1)
+        if self.trace.loop_start is None:
+            return range(start, finite_end)
+        return range(start, start + len(self.trace))
+
     def _get_eventually(
         self,
         operand: m.Mtl,
@@ -177,10 +196,9 @@ class Marking:
         vs = self[operand]
         bs: list[bool | int] = [False] * len(vs)
         for i in range(len(vs)):
-            right_idx = interval[1] + 1 if interval[1] is not None else len(vs)
             bs[i] = any(
                 vs[self.trace.idx(j)]
-                for j in range(i + interval[0], i + right_idx)
+                for j in self._window(i, interval, i + len(vs))
             )
         return VarMarkings(bs)
 
@@ -189,10 +207,9 @@ class Marking:
         vs = self[operand]
         bs: list[bool | int] = [False] * len(vs)
         for i in range(len(vs)):
-            right_idx = interval[1] + 1 if interval[1] is not None else len(vs)
             bs[i] = all(
                 vs[self.trace.idx(j)]
-                for j in range(i + interval[0], i + right_idx)
+                for j in self._window(i, interval, i + len(vs))
             )
         return VarMarkings(bs)
 
@@ -207,10 +224,7 @@ class Marking:
         lefts = self[left]
         bs: list[bool | int] = [False] * len(rights)
         for i in range(len(rights)):
-            right_idx = (
-                interval[1] + 1 if interval[1] is not None else len(rights) - i
-            )
-            for j in range(i + interval[0], i + right_idx):
+            for j in self._window(i, interval, len(rights)):
                 k = self.trace.idx(j)
                 if rights[k]:
                     bs[i] = True
@@ -230,16 +244,16 @@ class Marking:
         lefts = self[left]
         bs: list[bool | int] = [False] * len(rights)
         for i in range(len(rights)):
-            right_idx = (
-                interval[1] + 1 if interval[1] is not None else len(rights) - i
-            )
-            for j in range(i + interval[0], i + right_idx):
+            for j in self._window(i, interval, len(rights)):
                 k = self.trace.idx(j)
                 if not rights[k]:
                     break
                 if lefts[k]:
                     bs[i] = True
                     break
+            else:
+                # Nothing released the obligation, and it held throughout.
+                bs[i] = True
         return VarMarkings(bs)
 
     def _get_next(self, operand: m.Mtl) -> VarMarkings:

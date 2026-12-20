@@ -297,6 +297,14 @@ class TestSplitFormulaAdditional(unittest.TestCase):
         self.assertIsInstance(result_ctx, ctx.OrLeft)
         self.assertIsInstance(result_subf, mtl.Eventually)
 
+    def test_next(self) -> None:
+        formula = parser.parse_mtl("X (F[0,2] a)")
+        result_ctx, result_subf = ctx.split_formula(formula, [0])
+        self.assertEqual(result_ctx, ctx.Next(ctx.Hole()))
+        self.assertIsInstance(result_subf, mtl.Eventually)
+        with self.assertRaises(mtl.DeBruijnIndexError):
+            ctx.split_formula(formula, [1])
+
     def test_index_into_prop_raises(self) -> None:
         formula = parser.parse_mtl("a")
         with self.assertRaises(mtl.DeBruijnIndexError):

@@ -239,10 +239,10 @@ def _split_formula_aux(
         return Hole(), f
     if isinstance(f, mtl.Prop):
         raise mtl.DeBruijnIndexError(indices, formula_idx, f)
-    if isinstance(f, mtl.Not):
+    if isinstance(f, (mtl.Not, mtl.Next)):
         if indices[formula_idx] == 0:
             ctx, subf = _split_formula_aux(f.operand, indices, formula_idx + 1)
-            return Not(ctx), subf
+            return Not(ctx) if isinstance(f, mtl.Not) else Next(ctx), subf
         raise mtl.DeBruijnIndexError(indices, formula_idx, f)
     if isinstance(f, mtl.And):
         if indices[formula_idx] == 0:
