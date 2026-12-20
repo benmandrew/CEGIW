@@ -13,6 +13,7 @@ from src.logic import ctx, mtl, parser
 from src.trace_analysis import nuxmv_xml_trace, spin_trace
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
 
@@ -52,12 +53,13 @@ def read_trace_input(trace_file: Path | None) -> list[str]:
 def get_cex_trace(
     model_checker: custom_args.ModelChecker,
     lines: list[str],
+    state_names: Iterable[str] = (),
 ) -> marking.Trace:
     """Parse raw trace lines using the selected model-checker format."""
     if model_checker == custom_args.ModelChecker.NUXMV:
         return nuxmv_xml_trace.parse("".join(lines))
     if model_checker == custom_args.ModelChecker.SPIN:
-        return spin_trace.parse("\n".join(lines))
+        return spin_trace.parse("\n".join(lines), state_names)
     msg = f"Unknown model checker: {model_checker}"
     raise ValueError(msg)
 
@@ -83,10 +85,11 @@ class AnalyseCex:
         de_bruijn: list[int],
         trace_file: Path | None,
         model_checker: custom_args.ModelChecker,
+        state_names: Iterable[str] = (),
     ) -> None:
         """Build analysis state for weakening one temporal subformula."""
         lines = read_trace_input(trace_file)
-        cex_trace = get_cex_trace(model_checker, lines)
+        cex_trace = get_cex_trace(model_checker, lines, state_names)
         context, subformula = ctx.split_formula(formula, de_bruijn)
         context, subformula = ctx.partial_nnf(
             context,

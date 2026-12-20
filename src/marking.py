@@ -4,6 +4,10 @@ A lasso stands for an infinite word. A trace without a loop is a complete
 finite word, read with the semantics of LTL over finite traces (LTLf): `X`,
 `F`, and `U` need a witness inside the trace, and `G` and `R` ask nothing of
 positions past its end.
+
+An unfinished trace is the start of an infinite word whose other states were
+not recorded. Every proposition is unknown there, and a formula is marked true
+unless the recorded states refute it.
 """
 
 from __future__ import annotations
@@ -62,10 +66,18 @@ class Trace:
         self,
         trace: list[dict[str, bool | int | str]],
         loop_start: int | None,
+        *,
+        unfinished: bool = False,
     ) -> None:
         """Create a trace with optional lasso loop metadata."""
+        assert loop_start is None or not unfinished
         self.trace = expand_trace_states(trace)
         self.loop_start = loop_start
+        self.unfinished = unfinished
+        # An unfinished trace has one more position, the unknown state, which
+        # repeats for ever. wrap is the position that follows the last one.
+        self.n_positions = len(trace) + int(unfinished)
+        self.wrap = len(trace) if unfinished else loop_start
 
     def to_markings(self) -> dict[m.Mtl, list[bool | int]]:
         """Convert trace states into proposition-to-values markings."""
@@ -80,8 +92,11 @@ class Trace:
                 markings[f].append(v)
         return markings
 
-    def to_var_markings(self) -> dict[m.Mtl, VarMarkings]:
-        """Convert trace states into lazy-safe proposition markings."""
+    def to_var_markings(self, unknown: bool) -> dict[m.Mtl, VarMarkings]:
+        """Convert trace states into lazy-safe proposition markings.
+
+        The unknown state of an unfinished trace takes the value `unknown`.
+        """
         markings: dict[m.Mtl, VarMarkings] = {}
         for state in self.trace:
             for k, v in state.items():
@@ -91,16 +106,16 @@ class Trace:
                 if f not in markings:
                     markings[f] = VarMarkings([])
                 markings[f].append(v)
+        if self.unfinished:
+            for marking in markings.values():
+                marking.append(unknown)
         return markings
 
     def idx(self, i: int) -> int:
         """Map a logical time index into the concrete lasso trace index."""
-        if self.loop_start is None:
+        if self.wrap is None or i < self.n_positions:
             return i
-        if i >= len(self.trace):
-            j = (i - self.loop_start) % (len(self.trace) - self.loop_start)
-            return j + self.loop_start
-        return i
+        return self.wrap + (i - self.wrap) % (self.n_positions - self.wrap)
 
     def right_idx(self, a: int, trace_idx: int) -> int:
         """Get the last offset worth reading for an interval that starts at a.
@@ -109,12 +124,11 @@ class Trace:
         the offset of the last state, which is below a if the interval starts
         past the end.
         """
-        if self.loop_start is None:
-            return len(self.trace) - 1 - trace_idx
-        if a < self.loop_start:
-            return len(self.trace) - 1
-        suf_len = len(self.trace) - self.loop_start
-        return a + suf_len - 1
+        if self.wrap is None:
+            return self.n_positions - 1 - trace_idx
+        if a < self.wrap:
+            return self.n_positions - 1
+        return a + self.n_positions - self.wrap - 1
 
     def __len__(self) -> int:
         """Return the number of explicit states in the trace."""
@@ -130,13 +144,28 @@ class Trace:
 
 
 class Marking:
-    """Cached evaluator of MTL truth markings over a trace."""
+    """Cached evaluator of MTL truth markings over a trace.
 
-    def __init__(self, trace: Trace, formula: m.Mtl) -> None:
+    On an unfinished trace, this marks the formulae that the recorded states do
+    not refute. Its dual marks those that the recorded states prove, which is
+    what a negation has to read. Elsewhere the two are the same.
+    """
+
+    def __init__(
+        self,
+        trace: Trace,
+        formula: m.Mtl,
+        dual: Marking | None = None,
+    ) -> None:
         """Initialize cached markings for one formula over a trace."""
         self.trace = trace
-        self.markings = trace.to_var_markings()
-        self[formula]  # pylint: disable=pointless-statement
+        self.markings = trace.to_var_markings(unknown=dual is None)
+        # The dual fills in its markings on demand, once the two are linked.
+        self.dual = self if dual is None else dual
+        if dual is None:
+            if trace.unfinished:
+                self.dual = Marking(trace, formula, self)
+            self[formula]  # pylint: disable=pointless-statement
 
     def get(self, f: m.Mtl, i: int) -> bool | int:
         """Get the value of formula f at logical position i."""
@@ -159,7 +188,7 @@ class Marking:
         return VarMarkings(
             [
                 (not l) or r
-                for l, r in zip(self[left], self[right], strict=True)
+                for l, r in zip(self.dual[left], self[right], strict=True)
             ],
         )
 
@@ -175,10 +204,10 @@ class Marking:
         every interval stops at the last state.
         """
         start = i + interval[0]
-        trace_len = len(self.trace)
-        end = start + trace_len if interval[1] is None else i + interval[1] + 1
-        if self.trace.loop_start is None:
-            end = min(end, trace_len)
+        n = self.trace.n_positions
+        end = start + n if interval[1] is None else i + interval[1] + 1
+        if self.trace.wrap is None:
+            end = min(end, n)
         return range(start, end)
 
     def _get_eventually(
@@ -254,8 +283,8 @@ class Marking:
         The last state of a finite trace has no next state.
         """
         bs = list(self[operand])
-        loop_start = self.trace.loop_start
-        last = False if loop_start is None else bs[loop_start]
+        wrap = self.trace.wrap
+        last = False if wrap is None else bs[wrap]
         return VarMarkings([*bs[1:], last])
 
     def __getitem__(self, f: m.Mtl) -> VarMarkings:
@@ -263,14 +292,14 @@ class Marking:
         if f in self.markings:
             return self.markings[f]
         if isinstance(f, m.TrueBool):
-            return VarMarkings([True] * len(self.trace))
+            return VarMarkings([True] * self.trace.n_positions)
         if isinstance(f, m.FalseBool):
-            return VarMarkings([False] * len(self.trace))
+            return VarMarkings([False] * self.trace.n_positions)
         if isinstance(f, m.Prop):
             msg = f"Proposition '{f}' not found in markings. "
             raise TypeError(msg)
         if isinstance(f, m.Not):
-            bs = VarMarkings([not v for v in self[f.operand]])
+            bs = VarMarkings([not v for v in self.dual[f.operand]])
         elif isinstance(f, m.And):
             bs = self._get_and(f.left, f.right)
         elif isinstance(f, m.Or):
@@ -295,7 +324,8 @@ class Marking:
 
     def __str__(self) -> str:
         """Render cached markings as a human-readable table."""
-        list_markings = {f: self.markings[f].bs for f in self.markings}
+        n = len(self.trace)
+        list_markings = {f: self.markings[f].bs[:n] for f in self.markings}
         return markings_to_str(list_markings, self.trace.loop_start)
 
 

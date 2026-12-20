@@ -89,7 +89,7 @@ class Weaken:
 
     def _aux_next(self, c: ctx.Next, trace_idx: int) -> mtl.Interval | None:
         """Weaken an interval within the Next operator"""
-        if self.trace.loop_start is None and trace_idx + 1 >= self.trace_len:
+        if self.trace.wrap is None and trace_idx + 1 >= self.trace_len:
             return None
         return self._aux(c.operand, trace_idx + 1)
 

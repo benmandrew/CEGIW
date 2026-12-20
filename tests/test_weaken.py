@@ -550,6 +550,15 @@ class TestWeakenFuzzed(unittest.TestCase):
         self._check("G[0,5] p", [], _lasso("p p", None), (0, 5))
         self._check("G[0,2] p", [], _lasso("p . p", None), (0, 0))
 
+    def test_unfinished_trace_is_weakened_into_its_unknown_states(self) -> None:
+        """LTLf gives None here, but a later state can still have `p`."""
+        trace = _lasso("p . . .", None)
+        trace = marking.Trace(trace.trace, None, unfinished=True)
+        self._check("G ((!p) | F[1,2] p)", [0, 1], trace, (1, 4))
+        self._check("F[1,5] p", [], trace, (1, 5))
+        self._check("G[0,5] p", [], trace, (0, 0))
+        self._check("G[1,5] p", [], trace, None)
+
     def test_unbounded_until_wraps_round_the_loop(self) -> None:
         trace = _lasso("r pq", 0)
         self._check("F[0,0] p & G (q U r)", [0], trace, (0, 1))

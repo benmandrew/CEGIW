@@ -8,6 +8,9 @@ from collections import OrderedDict
 
 from src import marking
 
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable
+
 
 def parse_variables(s: str) -> dict[str, int | str]:
     """Parse one serialized SPIN state line into a variable mapping."""
@@ -57,8 +60,14 @@ def get_state_values(
     return state_values
 
 
-def parse(s: str) -> marking.Trace:
-    """Parse expanded SPIN trail text into the internal trace model."""
+def parse(s: str, state_names: Iterable[str] = ()) -> marking.Trace:
+    """Parse expanded SPIN trail text into the internal trace model.
+
+    A cycle comes back to the state that the marker follows, so the loop starts
+    at the one after it. A trail without a cycle stops where it violates the
+    never claim, so it is the start of an infinite run. A name in state_names
+    that the trail never visits gets a proposition that is always false.
+    """
     lines = s.strip().split("\n")
     states: list[dict[str, int | str]] = []
     state_i = 0
@@ -66,14 +75,21 @@ def parse(s: str) -> marking.Trace:
     for line in lines:
         if line.startswith("START OF CYCLE"):
             assert loop_i is None
-            loop_i = state_i - 1
+            loop_i = state_i
         else:
             states.append(parse_variables(line))
             state_i += 1
+    if loop_i == len(states):
+        # The run has ended, and repeats its last state for ever.
+        loop_i -= 1
     state_values = get_state_values(states)
     expanded_states = [expand_state(state, state_values) for state in states]
     clear_nonappearing_states(expanded_states, state_values)
+    for name in state_names:
+        for expanded in expanded_states:
+            expanded.setdefault(f"{name}_p", False)
     return marking.Trace(
         typing.cast("list[dict[str, bool | int | str]]", expanded_states),
         loop_i,
+        unfinished=loop_i is None,
     )

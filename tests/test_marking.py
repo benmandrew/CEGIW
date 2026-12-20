@@ -47,6 +47,58 @@ class TestFiniteTrace(unittest.TestCase):
         self._check("p R q", "q .", expected=False)
 
 
+class TestUnfinishedTrace(unittest.TestCase):
+    """The states that were not recorded are unknown, so a formula is marked
+    true unless the recorded ones refute it."""
+
+    def _check(self, formula: str, states: str, *, expected: bool) -> None:
+        trace = marking.Trace(
+            [{v: v in state for v in "pq"} for state in states.split()],
+            None,
+            unfinished=True,
+        )
+        parsed = parser.parse_mtl(formula)
+        with self.subTest(formula=formula, states=states):
+            result = marking.Marking(trace, parsed).get(parsed, 0)
+            self.assertEqual(result, expected)
+
+    def test_recorded_states_decide(self) -> None:
+        self._check("F[0,1] p", ". .", expected=False)
+        self._check("G p", "p .", expected=False)
+        self._check("X p", "p .", expected=False)
+        self._check("p U q", "p .", expected=False)
+
+    def test_later_states_are_unknown(self) -> None:
+        for formula in ("X X p", "F[0,2] p", "G[2,3] p", "F p", "q R[2,2] p"):
+            self._check(formula, ". .", expected=True)
+            self._check(formula.replace("p", "(!p)"), ". .", expected=True)
+
+    def test_negation_of_an_unknown_is_unknown(self) -> None:
+        self._check("!(X p)", ".", expected=True)
+        self._check("!(!(X p))", ".", expected=True)
+        self._check("(X p) -> FALSE", ".", expected=True)
+        self._check("!(!p)", ".", expected=False)
+
+    def test_constants_are_known(self) -> None:
+        self._check("X FALSE", ".", expected=False)
+        self._check("!(X TRUE)", ".", expected=False)
+
+    def test_unknown_state_is_not_printed(self) -> None:
+        trace = marking.Trace(
+            [{"p": True}, {"p": False}],
+            None,
+            unfinished=True,
+        )
+        formula = parser.parse_mtl("X p")
+        result = util.format_expect(str(marking.Marking(trace, formula)))
+        expected = util.format_expect("""
+                   0 1
+            X (p) │ │●│
+            p     │●│ │
+            """)
+        self.assertEqual(result, expected)
+
+
 class TestTrace(unittest.TestCase):
     def test_trace_idx(self) -> None:
         trace = marking.Trace(
