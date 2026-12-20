@@ -177,7 +177,11 @@ def _mtl_to_ltl_release(formula: Release) -> ltl.Ltl:
 
 
 def mtl_to_ltl(formula: Mtl) -> ltl.Ltl:
-    """Translate an MTL AST into an equivalent LTL AST."""
+    """Translate an MTL AST into an LTL AST that is equivalent on infinite words.
+
+    The model checkers read the result, and they check infinite words. On a
+    finite trace, the `X` chain for `G[0,2] p` demands states that `G` does not.
+    """
     if isinstance(formula, TrueBool):
         return ltl.TrueBool()
     if isinstance(formula, FalseBool):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import typing
 from enum import Enum
@@ -12,6 +13,7 @@ from src.logic import ctx, mtl, parser
 from src.trace_analysis import nuxmv_xml_trace, spin_trace
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
 
@@ -51,12 +53,13 @@ def read_trace_input(trace_file: Path | None) -> list[str]:
 def get_cex_trace(
     model_checker: custom_args.ModelChecker,
     lines: list[str],
+    state_names: Iterable[str] = (),
 ) -> marking.Trace:
     """Parse raw trace lines using the selected model-checker format."""
     if model_checker == custom_args.ModelChecker.NUXMV:
         return nuxmv_xml_trace.parse("".join(lines))
     if model_checker == custom_args.ModelChecker.SPIN:
-        return spin_trace.parse("\n".join(lines))
+        return spin_trace.parse("\n".join(lines), state_names)
     msg = f"Unknown model checker: {model_checker}"
     raise ValueError(msg)
 
@@ -68,6 +71,11 @@ class WeakeningType(Enum):
     CONTRACTION = "contraction"
 
 
+def _upper_bound(interval: mtl.Interval) -> float:
+    """Return the upper bound, with infinity for an unbounded interval."""
+    return math.inf if interval[1] is None else interval[1]
+
+
 class AnalyseCex:
     """Counterexample-driven interval weakening analysis helper."""
 
@@ -77,10 +85,11 @@ class AnalyseCex:
         de_bruijn: list[int],
         trace_file: Path | None,
         model_checker: custom_args.ModelChecker,
+        state_names: Iterable[str] = (),
     ) -> None:
         """Build analysis state for weakening one temporal subformula."""
         lines = read_trace_input(trace_file)
-        cex_trace = get_cex_trace(model_checker, lines)
+        cex_trace = get_cex_trace(model_checker, lines, state_names)
         context, subformula = ctx.split_formula(formula, de_bruijn)
         context, subformula = ctx.partial_nnf(
             context,
@@ -120,15 +129,9 @@ class AnalyseCex:
         """Select the weakest interval from candidate weakenings."""
         weakening_type = self.get_weakening_type()
         if weakening_type == WeakeningType.EXTENSION:
-            return max(
-                intervals,
-                key=lambda interval: interval[1] or float("-inf"),
-            )
+            return max(intervals, key=_upper_bound)
         if weakening_type == WeakeningType.CONTRACTION:
-            return min(
-                intervals,
-                key=lambda interval: interval[1] or float("inf"),
-            )
+            return min(intervals, key=_upper_bound)
         msg = f"Unknown weakening type: {weakening_type}"
         raise TypeError(msg)
 

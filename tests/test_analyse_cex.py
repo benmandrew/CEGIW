@@ -187,6 +187,17 @@ class TestAnalyseCex(unittest.TestCase):
         result = self.analysis.choose_weakest_interval([(0, 1), (0, 5), (0, 3)])
         self.assertEqual(result, (0, 1))
 
+    def test_choose_weakest_interval_takes_zero_as_a_bound(self) -> None:
+        result = self.analysis.choose_weakest_interval([(0, 3), (0, 0)])
+        self.assertEqual(result, (0, 0))
+
+    def test_choose_weakest_interval_takes_no_bound_as_infinity(self) -> None:
+        result = self.analysis.choose_weakest_interval([(0, None), (0, 3)])
+        self.assertEqual(result, (0, 3))
+        analysis = _make_analysis("G F[0,2] a", [0])
+        result = analysis.choose_weakest_interval([(0, 3), (0, None)])
+        self.assertEqual(result, (0, None))
+
 
 class TestMain(unittest.TestCase):
     def _run_main(self, args: analyse_cex.Namespace) -> str:

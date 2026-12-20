@@ -297,6 +297,14 @@ class TestSplitFormulaAdditional(unittest.TestCase):
         self.assertIsInstance(result_ctx, ctx.OrLeft)
         self.assertIsInstance(result_subf, mtl.Eventually)
 
+    def test_next(self) -> None:
+        formula = parser.parse_mtl("X (F[0,2] a)")
+        result_ctx, result_subf = ctx.split_formula(formula, [0])
+        self.assertEqual(result_ctx, ctx.Next(ctx.Hole()))
+        self.assertIsInstance(result_subf, mtl.Eventually)
+        with self.assertRaises(mtl.DeBruijnIndexError):
+            ctx.split_formula(formula, [1])
+
     def test_index_into_prop_raises(self) -> None:
         formula = parser.parse_mtl("a")
         with self.assertRaises(mtl.DeBruijnIndexError):
@@ -460,7 +468,9 @@ class TestPartialNNFCtxNegRightVariants(unittest.TestCase):
     def test_not_next(self) -> None:
         c = ctx.Not(ctx.Next(ctx.Hole()))
         result, polarity = ctx.partial_nnf_ctx(c)
-        self.assertEqual(result, ctx.Next(ctx.Hole()))
+        # Weak next: the negation also holds at the end of a finite trace.
+        at_end = mtl.Not(mtl.Next(mtl.TrueBool()))
+        self.assertEqual(result, ctx.OrLeft(ctx.Next(ctx.Hole()), at_end))
         self.assertFalse(polarity)
 
     def test_not_eventually_becomes_always(self) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,10 +13,12 @@ from src.trace_analysis import exceptions
 
 if TYPE_CHECKING:
     import io
+    from collections.abc import Iterable
 
     from src.logic import mtl
 
 MODEL_FILE = "model.pml"
+CYCLE = "START OF CYCLE"
 
 
 def generate_model_file(
@@ -30,6 +33,15 @@ def generate_model_file(
         f.write("ltl formula\n{\n")
         f.write(f"  {ltlspec}\n")
         f.write("}\n")
+
+
+def get_state_names(model: str) -> list[str]:
+    """Collect every mtype name that a Promela model declares."""
+    names: list[str] = []
+    for body in re.findall(r"\bmtype\b[^;{(]*\{([^}]*)\}", model):
+        code = re.sub(r"/\*.*?\*/", "", body, flags=re.DOTALL)
+        names += re.findall(r"\w+", code)
+    return names
 
 
 def spin_print_logs(log_file: io.TextIOWrapper) -> None:
@@ -105,6 +117,27 @@ def print_never_claim(tmpdir: Path) -> None:
         print(out.read())
 
 
+def normalise_trail(trail: str) -> tuple[list[str], bool]:
+    """Keep the states and the cycle marker of a trail, and whether it loops.
+
+    SPIN prints the marker wherever it starts to look for a cycle. If the trail
+    then ends by violating the never claim, there was none.
+    """
+    lines: list[str] = []
+    ends_in_violation = False
+    for line in trail.splitlines():
+        if line.startswith("@@@"):
+            lines.append(line[len("@@@ ") :])
+            ends_in_violation = False
+        elif line == "<<<<<START OF CYCLE>>>>>":
+            lines.append(CYCLE)
+        elif "assertion violated" in line:
+            ends_in_violation = True
+    if ends_in_violation:
+        lines = [line for line in lines if line != CYCLE]
+    return lines, CYCLE in lines
+
+
 def expand_trail_file(
     tmpdir: Path,
     trail_file: Path,
@@ -127,18 +160,11 @@ def expand_trail_file(
         capture_output=True,
         text=True,
     )
-    has_loop = False
-    with output_file.open(
-        "w",
+    lines, has_loop = normalise_trail(expanded_trail.stdout)
+    output_file.write_text(
+        "".join(f"{line}\n" for line in lines),
         encoding="utf-8",
-    ) as out:
-        for line in expanded_trail.stdout.splitlines():
-            if line.startswith("@@@"):
-                out.write(line[len("@@@ ") :] + "\n")
-            elif line == "<<<<<START OF CYCLE>>>>>":
-                has_loop = True
-                out.write("START OF CYCLE\n")
-    # print(expanded_trail.stdout)
+    )
     return has_loop
 
 
@@ -157,6 +183,7 @@ def analyse_file(
     formula: mtl.Mtl,
     de_bruijn: list[int],
     show_markings: bool = False,
+    state_names: Iterable[str] = (),
 ) -> tuple[mtl.Interval, analyse_cex.AnalyseCex]:
     """Analyze one expanded SPIN trace and return a weakening result."""
     analysis = analyse_cex.AnalyseCex(
@@ -164,6 +191,7 @@ def analyse_file(
         de_bruijn,
         expanded_trail_file,
         custom_args.ModelChecker.SPIN,
+        state_names,
     )
     if show_markings:
         print(f"\n{analysis.get_markings()}")
@@ -194,6 +222,7 @@ def analyse(
     if not trail_files:
         raise exceptions.PropertyValidError
     output_files = expand_trail_files(tmpdir, trail_files)
+    state_names = get_state_names(model_file.read_text(encoding="utf-8"))
     results: list[mtl.Interval] = []
     for file in output_files:
         result, analysis = analyse_file(
@@ -201,6 +230,7 @@ def analyse(
             formula,
             de_bruijn,
             show_markings,
+            state_names,
         )
         results.append(result)
     if not results:

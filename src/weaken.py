@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import cast
+import math
 
 from src import marking
 from src.logic import ctx, mtl
@@ -47,20 +47,22 @@ class Weaken:
     def _interval_abs_diff(
         self,
         interval: mtl.Interval,
-    ) -> int:
+    ) -> float:
         """Get the absolute difference between `interval`
         and the original interval of the subformula.
 
         This gives us an ordering with which to choose candidate intervals.
+        Every finite bound is infinitely far from an unbounded original, so
+        there the larger bound counts as the closer one, and no bound at all
+        as the closest.
         """
-        if self.original_interval[1] is None and interval[1] is None:
-            right = 0
-        elif self.original_interval[1] is None:
-            right = -cast("int", interval[1])
+        right: float
+        if self.original_interval[1] is None:
+            right = -math.inf if interval[1] is None else -interval[1]
+        elif interval[1] is None:
+            right = math.inf
         else:
-            right = abs(
-                cast("int", interval[1]) - self.original_interval[1],
-            )
+            right = abs(interval[1] - self.original_interval[1])
         return abs(interval[0] - self.original_interval[0]) + right
 
     def _aux_and(
@@ -85,6 +87,12 @@ class Weaken:
             return self.original_interval
         return self._aux(c, trace_idx)
 
+    def _aux_next(self, c: ctx.Next, trace_idx: int) -> mtl.Interval | None:
+        """Weaken an interval within the Next operator"""
+        if self.trace.wrap is None and trace_idx + 1 >= self.trace_len:
+            return None
+        return self._aux(c.operand, trace_idx + 1)
+
     def _aux_eventually(
         self,
         c: ctx.Eventually,
@@ -92,7 +100,7 @@ class Weaken:
     ) -> mtl.Interval | None:
         """Weaken an interval within the Always operator"""
         a, b = c.interval
-        right_idx = min_option(self.trace.right_idx(a), b)
+        right_idx = min_option(self.trace.right_idx(a, trace_idx), b)
         all_intervals = [
             self._aux(c.operand, trace_idx + i) for i in range(a, right_idx + 1)
         ]
@@ -104,13 +112,16 @@ class Weaken:
     def _aux_always(self, c: ctx.Always, trace_idx: int) -> mtl.Interval | None:
         """Weaken an interval within the Always operator"""
         a, b = c.interval
-        right_idx = min_option(self.trace.right_idx(a), b)
+        right_idx = min_option(self.trace.right_idx(a, trace_idx), b)
         intervals = []
         for i in range(a, right_idx + 1):
             interval = self._aux(c.operand, trace_idx + i)
             if interval is None:
                 return None
             intervals.append(interval)
+        if not intervals:
+            # The interval starts past the end of a finite trace.
+            return self.original_interval
         return max(intervals, key=self._interval_abs_diff)
 
     def _aux_until_left(
@@ -120,7 +131,7 @@ class Weaken:
     ) -> mtl.Interval | None:
         """Weaken an interval within the Until operator on the left"""
         a, b = c.interval
-        right_idx = min_option(self.trace.right_idx(a), b)
+        right_idx = min_option(self.trace.right_idx(a, trace_idx), b)
         intervals: list[mtl.Interval] = []
         for i in range(a, right_idx + 1):
             if self.markings.get(c.right, trace_idx + i):
@@ -140,7 +151,7 @@ class Weaken:
     ) -> mtl.Interval | None:
         """Weaken an interval within the Until operator on the right"""
         a, b = c.interval
-        right_idx = min_option(self.trace.right_idx(a), b)
+        right_idx = min_option(self.trace.right_idx(a, trace_idx), b)
         intervals: list[mtl.Interval] = []
         for i in range(a, right_idx + 1):
             interval = self._aux(c.right, trace_idx + i)
@@ -159,7 +170,7 @@ class Weaken:
     ) -> mtl.Interval | None:
         """Weaken an interval within the Release operator on the left"""
         a, b = c.interval
-        right_idx = min_option(self.trace.right_idx(a), b)
+        right_idx = min_option(self.trace.right_idx(a, trace_idx), b)
         intervals: list[mtl.Interval] = []
         for i in range(a, right_idx + 1):
             if not self.markings.get(c.right, trace_idx + i):
@@ -167,6 +178,12 @@ class Weaken:
             interval = self._aux(c.left, trace_idx + i)
             if interval is not None:
                 intervals.append(interval)
+        else:
+            # The obligation held throughout the covering interval, so the
+            # vacuous first disjunct of release satisfies the formula whatever
+            # interval sits at the hole. The unmodified original is therefore
+            # a valid weakening, and the strongest one available.
+            return self.original_interval
         if not intervals:
             return None
         return min(intervals, key=self._interval_abs_diff)
@@ -178,16 +195,18 @@ class Weaken:
     ) -> mtl.Interval | None:
         """Weaken an interval within the Release operator on the right"""
         a, b = c.interval
-        right_idx = min_option(self.trace.right_idx(a), b)
+        right_idx = min_option(self.trace.right_idx(a, trace_idx), b)
         intervals: list[mtl.Interval] = []
         for i in range(a, right_idx + 1):
             interval = self._aux(c.right, trace_idx + i)
             if interval is None:
                 return None
             intervals.append(interval)
-            if self.markings.get(c.left, trace_idx + i + a):
+            if self.markings.get(c.left, trace_idx + i):
                 break
-        assert intervals
+        if not intervals:
+            # The interval starts past the end of a finite trace.
+            return self.original_interval
         return max(intervals, key=self._interval_abs_diff)
 
     def _weaken_direct_eventually(
@@ -201,7 +220,7 @@ class Weaken:
             msg = f"Cannot weaken interval of F[{a}, ∞)"
             raise ValueError(msg)
         # Expand the interval until we find a state when the operand is true
-        for i in range(a, self.trace.right_idx(a) + 1):
+        for i in range(a, self.trace.right_idx(a, trace_idx) + 1):
             if self.markings.get(f.operand, trace_idx + i):
                 return a, max(b, i)
         return None
@@ -215,7 +234,7 @@ class Weaken:
         a, b = f.interval
         # Expand the interval until we find a state when the operand is false,
         # then reduce the interval to just before that
-        right_idx = min_option(self.trace.right_idx(a), b)
+        right_idx = min_option(self.trace.right_idx(a, trace_idx), b)
         for i in range(a, right_idx + 1):
             if not self.markings.get(f.operand, trace_idx + i):
                 if i == a:
@@ -233,7 +252,7 @@ class Weaken:
         if b is None:
             msg = f"Cannot weaken interval of U[{a}, ∞)"
             raise ValueError(msg)
-        for i in range(a, self.trace.right_idx(a) + 1):
+        for i in range(a, self.trace.right_idx(a, trace_idx) + 1):
             if self.markings.get(f.right, trace_idx + i):
                 return a, max(b, i)
             if not self.markings.get(f.left, trace_idx + i):
@@ -247,7 +266,7 @@ class Weaken:
     ) -> mtl.Interval | None:
         """Directly weaken interval of Release operator."""
         a, b = f.interval
-        right_idx = min_option(self.trace.right_idx(a), b)
+        right_idx = min_option(self.trace.right_idx(a, trace_idx), b)
         for i in range(a, right_idx + 1):
             if not self.markings.get(f.right, trace_idx + i):
                 if i == a:
@@ -282,6 +301,8 @@ class Weaken:
             return self._aux_or(c.left, c.right, trace_idx)
         if isinstance(c, ctx.OrRight):
             return self._aux_or(c.right, c.left, trace_idx)
+        if isinstance(c, ctx.Next):
+            return self._aux_next(c, trace_idx)
         if isinstance(c, ctx.Eventually):
             return self._aux_eventually(c, trace_idx)
         if isinstance(c, ctx.Always):
